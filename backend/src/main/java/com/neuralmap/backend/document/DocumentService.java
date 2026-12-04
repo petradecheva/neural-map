@@ -21,13 +21,15 @@ public class DocumentService {
     private final FileStorageService fileService;
     private final TextExtractionService extractionService;
     private final DocumentStore docStore;
+    private final MetadataStore metadataStore;
     private final ApplicationEventPublisher events;
     private static final Logger log = LoggerFactory.getLogger(DocumentService.class);
     public DocumentService(FileStorageService fileService, TextExtractionService extractionService, DocumentStore docStore,
-                           ApplicationEventPublisher events){
+                           MetadataStore metadataStore, ApplicationEventPublisher events){
         this.fileService = fileService;
         this.extractionService = extractionService;
         this.docStore = docStore;
+        this.metadataStore = metadataStore;
         this.events = events;
     }
 
@@ -55,7 +57,11 @@ public class DocumentService {
         UUID id = fileService.save(file);
         try{
             list = extractionService.extract(id);
-            doc = new Document(id, file.getOriginalFilename(), file.getSize(), list);
+            // the browser may send no file name; fall back to a neutral one
+            String fileName = file.getOriginalFilename() == null || file.getOriginalFilename().isBlank()
+                    ? "document.pdf" : file.getOriginalFilename();
+            doc = new Document(id, fileName, file.getSize(), list);
+            metadataStore.save(id, new DocumentMetadata(fileName, file.getSize()));
             docStore.save(doc);
         } catch(RuntimeException e){
             fileService.delete(id);
@@ -80,7 +86,9 @@ public class DocumentService {
             for( UUID id : ids){
             try {
             List<PageText> list = extractionService.extract(id);
-            Document doc = new Document(id, id+".pdf", 0, list);
+            // original name and size from <id>.meta.json; older uploads without it get the id as name
+            DocumentMetadata meta = metadataStore.find(id).orElse(new DocumentMetadata(id + ".pdf", 0));
+            Document doc = new Document(id, meta.fileName(), meta.sizeBytes(), list);
             docStore.save(doc);
             } catch( RuntimeException e){
                 log.warn("Could not load document {}: {}", id, e.getMessage());

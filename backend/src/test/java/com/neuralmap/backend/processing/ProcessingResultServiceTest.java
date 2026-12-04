@@ -3,15 +3,18 @@ package com.neuralmap.backend.processing;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import java.nio.file.Path;
 import java.util.List;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import com.neuralmap.backend.document.Document;
 import com.neuralmap.backend.document.DocumentService;
 import com.neuralmap.backend.document.DocumentStore;
 import com.neuralmap.backend.document.FileStorageService;
+import com.neuralmap.backend.document.MetadataStore;
 import com.neuralmap.backend.document.PageText;
 import com.neuralmap.backend.document.TextExtractionService;
 import com.neuralmap.backend.exception.ConceptsNotReadyException;
@@ -19,15 +22,23 @@ import com.neuralmap.backend.exception.DocumentNotFoundException;
 import com.neuralmap.backend.extraction.Concept;
 import com.neuralmap.backend.extraction.ConceptCategory;
 
+import tools.jackson.databind.json.JsonMapper;
+
 class ProcessingResultServiceTest {
 
     private final DocumentStore documentStore = new DocumentStore();
     private final ProcessingTracker tracker = new ProcessingTracker();
-    private final ConceptStore conceptStore = new ConceptStore();
+    // static: JUnit fills it before the fields below are created, so they can use it
+    @TempDir
+    static Path tempDir;
+
+    private final JsonMapper jsonMapper = JsonMapper.builder().build();
+    private final ConceptStore conceptStore = new ConceptStore(tempDir.toString(), jsonMapper);
 
     // Only DocumentService.get() is used here, so the file services never touch the disk.
     private final DocumentService documents = new DocumentService(
-            new FileStorageService("unused"), new TextExtractionService("unused"), documentStore, event -> { });
+            new FileStorageService("unused"), new TextExtractionService("unused"), documentStore,
+            new MetadataStore("unused", jsonMapper), event -> { });
 
     private final ProcessingResultService service = new ProcessingResultService(documents, tracker, conceptStore);
 
@@ -94,5 +105,18 @@ class ProcessingResultServiceTest {
         tracker.fail(id, "The AI model is not available.");
 
         assertEquals("Processing failed: The AI model is not available.", notReadyMessage());
+    }
+
+    @Test
+    void savedConceptsMakeTheDocumentDoneAfterARestart() {
+        documentExists();
+        conceptStore.save(id, List.of(concept));
+
+        // after a restart: empty tracker, fresh store, same folder
+        ProcessingResultService afterRestart = new ProcessingResultService(
+                documents, new ProcessingTracker(), new ConceptStore(tempDir.toString(), jsonMapper));
+
+        assertEquals(new ProcessingState(ProcessingStatus.DONE, 0, 0, null), afterRestart.status(id));
+        assertEquals(List.of(concept), afterRestart.concepts(id));
     }
 }

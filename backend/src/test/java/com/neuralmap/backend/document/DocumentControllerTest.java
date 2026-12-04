@@ -205,4 +205,12 @@ class DocumentControllerTest {
         mvc.perform(get("/api/documents/{id}/status", UUID.randomUUID())).andExpect(status().isNotFound());
         mvc.perform(get("/api/documents/{id}/concepts", UUID.randomUUID())).andExpect(status().isNotFound());
     }
+
+    @Test
+    void processedUploadLeavesMetadataAndConceptFilesOnDisk() throws Exception {
+        UUID id = uploadAndWait();
+
+        org.junit.jupiter.api.Assertions.assertTrue(uploadDir.resolve(id + ".meta.json").toFile().exists());
+        org.junit.jupiter.api.Assertions.assertTrue(uploadDir.resolve(id + ".concepts.json").toFile().exists());
+    }
 }

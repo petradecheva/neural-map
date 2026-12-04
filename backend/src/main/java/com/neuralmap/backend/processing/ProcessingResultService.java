@@ -23,10 +23,14 @@ public class ProcessingResultService {
         this.store = store;
     }
 
-    /** The processing state; NOT_STARTED if the document exists but was never processed. */
+    /**
+     * The processing state. If the tracker knows nothing (e.g. after a restart) but concepts are saved on disk,
+     * it is DONE (chunk counts are unknown then, so 0). NOT_STARTED if there is nothing at all.
+     */
     public ProcessingState status(UUID id) {
         documents.get(id); // throws DocumentNotFoundException (404) for unknown ids
         return tracker.find(id)
+                .or(() -> store.find(id).map(saved -> new ProcessingState(ProcessingStatus.DONE, 0, 0, null)))
                 .orElse(new ProcessingState(ProcessingStatus.NOT_STARTED, 0, 0, null));
     }
 

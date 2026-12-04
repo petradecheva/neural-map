@@ -20,6 +20,8 @@ import com.neuralmap.backend.exception.DocumentNotFoundException;
 import com.neuralmap.backend.exception.InvalidDocumentException;
 import com.neuralmap.backend.support.PdfTestUtil;
 
+import tools.jackson.databind.json.JsonMapper;
+
 class DocumentServiceTest {
 
     @TempDir
@@ -38,6 +40,7 @@ class DocumentServiceTest {
                 new FileStorageService(tempDir.toString()),
                 new TextExtractionService(tempDir.toString()),
                 store,
+                new MetadataStore(tempDir.toString(), JsonMapper.builder().build()),
                 published::add);
     }
 
@@ -111,5 +114,44 @@ class DocumentServiceTest {
         assertThrows(InvalidDocumentException.class, () -> service.upload(file("not a pdf".getBytes())));
 
         assertTrue(published.isEmpty());
+    }
+
+    // ---- metadata (step 4d)
+
+    private DocumentService serviceAfterRestart(DocumentStore newStore) {
+        // a brand-new service and store on the same folder = what the app sees after a restart
+        return new DocumentService(
+                new FileStorageService(tempDir.toString()),
+                new TextExtractionService(tempDir.toString()),
+                newStore,
+                new MetadataStore(tempDir.toString(), JsonMapper.builder().build()),
+                event -> { });
+    }
+
+    @Test
+    void uploadSavesTheMetadataFile() {
+        Document doc = service.upload(file(PdfTestUtil.pdfBytes("Some readable text here.")));
+
+        assertTrue(tempDir.resolve(doc.id() + ".meta.json").toFile().exists());
+    }
+
+    @Test
+    void originalNameAndSizeSurviveARestart() {
+        Document doc = service.upload(file(PdfTestUtil.pdfBytes("Some readable text here.")));
+
+        DocumentStore newStore = new DocumentStore();
+        serviceAfterRestart(newStore).loadIDs();
+
+        Document reloaded = newStore.find(doc.id()).orElseThrow();
+        assertEquals("notes.pdf", reloaded.fileName());
+        assertEquals(doc.sizeBytes(), reloaded.sizeBytes());
+    }
+
+    @Test
+    void missingFileNameFallsBackToDocumentPdf() {
+        Document doc = service.upload(new MockMultipartFile("file", "", "application/pdf",
+                PdfTestUtil.pdfBytes("Some readable text here.")));
+
+        assertEquals("document.pdf", doc.fileName());
     }
 }

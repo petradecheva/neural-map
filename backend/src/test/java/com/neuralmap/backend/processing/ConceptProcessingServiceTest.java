@@ -3,12 +3,14 @@ package com.neuralmap.backend.processing;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Executor;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import com.neuralmap.backend.ai.AiClient;
 import com.neuralmap.backend.ai.AiException;
@@ -30,7 +32,10 @@ class ConceptProcessingServiceTest {
             """;
 
     private final ProcessingTracker tracker = new ProcessingTracker();
-    private final ConceptStore store = new ConceptStore();
+    @TempDir
+    static Path tempDir;
+
+    private final ConceptStore store = new ConceptStore(tempDir.toString(), JsonMapper.builder().build());
 
     private final Document document = new Document(UUID.randomUUID(), "notes.pdf", 100, List.of(
             new PageText(1, "Atomicity: if an error occurs during the execution of the transaction, all operations are rolled back.", false)));
