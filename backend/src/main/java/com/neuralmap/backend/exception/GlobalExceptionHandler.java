@@ -45,6 +45,12 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.BAD_REQUEST, "Please upload a file in the form field named 'file'.");
     }
 
+    // Concepts requested before processing is DONE -> 409 Conflict
+    @ExceptionHandler(ConceptsNotReadyException.class)
+    public ResponseEntity<ErrorResponse> handleConceptsNotReady(ConceptsNotReadyException ex) {
+        return build(HttpStatus.CONFLICT, ex.getMessage());
+    }
+
     @ExceptionHandler(AiException.class)
     public ResponseEntity<ErrorResponse> handleAiException(AiException ex) {
         return build(HttpStatus.SERVICE_UNAVAILABLE, ex.getMessage());

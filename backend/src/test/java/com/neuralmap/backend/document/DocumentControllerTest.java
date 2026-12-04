@@ -136,4 +136,73 @@ class DocumentControllerTest {
         assertEquals(new ProcessingState(ProcessingStatus.DONE, 1, 1, null), tracker.find(id).orElseThrow());
         assertEquals("enzymes", conceptStore.find(id).orElseThrow().get(0).id());
     }
+
+    // ---- status and concepts endpoints (step 4c)
+
+    @Autowired
+    DocumentStore documentStore;
+
+    private UUID uploadAndWait() throws Exception {
+        String response = mvc.perform(multipart("/api/documents").file(file(PdfTestUtil.pdfBytes("Enzymes speed up reactions."))))
+                .andReturn().getResponse().getContentAsString();
+        UUID id = UUID.fromString(com.jayway.jsonpath.JsonPath.read(response, "$.id"));
+        long deadline = System.currentTimeMillis() + 5000;
+        while (tracker.find(id).map(s -> s.status() != ProcessingStatus.DONE).orElse(true)
+                && System.currentTimeMillis() < deadline) {
+            Thread.sleep(20);
+        }
+        return id;
+    }
+
+    @Test
+    void statusEndpointShowsDoneAfterProcessing() throws Exception {
+        UUID id = uploadAndWait();
+
+        mvc.perform(get("/api/documents/{id}/status", id))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("DONE"))
+                .andExpect(jsonPath("$.chunksDone").value(1))
+                .andExpect(jsonPath("$.chunksTotal").value(1));
+    }
+
+    @Test
+    void conceptsEndpointReturnsTheConcepts() throws Exception {
+        UUID id = uploadAndWait();
+
+        mvc.perform(get("/api/documents/{id}/concepts", id))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].id").value("enzymes"))
+                .andExpect(jsonPath("$[0].category").value("DEFINITION"))
+                .andExpect(jsonPath("$[0].evidence").value("Enzymes speed up reactions."))
+                .andExpect(jsonPath("$[0].startPage").value(1));
+    }
+
+    @Test
+    void conceptsWhileProcessingReturn409WithProgress() throws Exception {
+        UUID id = UUID.randomUUID();
+        documentStore.save(new Document(id, "slow.pdf", 1, java.util.List.of(new PageText(1, "text", false))));
+        tracker.start(id, 4);
+        tracker.progress(id, 1);
+
+        mvc.perform(get("/api/documents/{id}/concepts", id))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value("The document is still being processed (1 of 4 parts done)."));
+    }
+
+    @Test
+    void statusOfDocumentWithoutProcessingIsNotStarted() throws Exception {
+        UUID id = UUID.randomUUID();
+        documentStore.save(new Document(id, "old.pdf", 1, java.util.List.of(new PageText(1, "text", false))));
+
+        mvc.perform(get("/api/documents/{id}/status", id))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("NOT_STARTED"));
+    }
+
+    @Test
+    void statusAndConceptsOfUnknownIdReturn404() throws Exception {
+        mvc.perform(get("/api/documents/{id}/status", UUID.randomUUID())).andExpect(status().isNotFound());
+        mvc.perform(get("/api/documents/{id}/concepts", UUID.randomUUID())).andExpect(status().isNotFound());
+    }
 }
