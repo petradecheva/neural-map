@@ -42,24 +42,32 @@ public class ConceptExtractionService {
      * A chunk with broken JSON is skipped; if the AI itself fails (AiException), the whole run stops.
      */
     public List<Concept> extract(List<TextChunk> chunks, List<PageText> pages) {
+        return extract(chunks, pages, ProgressListener.NONE);
+    }
+
+    /** Same as above, and reports after every chunk (skipped chunks count as done too). */
+    public List<Concept> extract(List<TextChunk> chunks, List<PageText> pages, ProgressListener progress) {
         Map<String, Concept> byId = new LinkedHashMap<>();
         int skipped = 0;
         int rejected = 0;
+        int done = 0;
 
         for (TextChunk chunk : chunks) {
             List<RawConcept> raws = askModel(chunk);
             if (raws == null) {
                 skipped++;
-                continue;
-            }
-            for (RawConcept raw : raws) {
-                var concept = validator.validate(raw, chunk, pages);
-                if (concept.isPresent()) {
-                    merge(byId, concept.get());
-                } else {
-                    rejected++;
+            } else {
+                for (RawConcept raw : raws) {
+                    var concept = validator.validate(raw, chunk, pages);
+                    if (concept.isPresent()) {
+                        merge(byId, concept.get());
+                    } else {
+                        rejected++;
+                    }
                 }
             }
+            done++;
+            progress.chunkDone(done, chunks.size());
         }
 
         log.info("Extracted {} concepts from {} chunks ({} chunks skipped, {} concepts rejected)",

@@ -180,6 +180,28 @@ class ConceptExtractionServiceTest {
     }
 
     @Test
+    void progressIsReportedAfterEveryChunkIncludingSkippedOnes() {
+        answers.add("not json at all");   // skipped chunk still counts as done
+        answers.add(answer());
+        List<String> reports = new ArrayList<>();
+
+        service.extract(chunks, pages, (done, total) -> reports.add(done + "/" + total));
+
+        assertEquals(List.of("1/2", "2/2"), reports);
+    }
+
+    @Test
+    void noProgressAfterAnAiFailure() {
+        answers.add(answer());
+        answers.add(new AiException("The AI model is not available.", null));
+        List<String> reports = new ArrayList<>();
+
+        assertThrows(AiException.class,
+                () -> service.extract(chunks, pages, (done, total) -> reports.add(done + "/" + total)));
+        assertEquals(List.of("1/2"), reports);
+    }
+
+    @Test
     void noChunksMeansNoCallsAndNoConcepts() {
         assertTrue(service.extract(List.of(), pages).isEmpty());
         assertTrue(prompts.isEmpty());
