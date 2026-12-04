@@ -1,5 +1,6 @@
 package com.neuralmap.backend.document;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -12,12 +13,20 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Primary;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
+import com.neuralmap.backend.ai.AiClient;
+import com.neuralmap.backend.processing.ConceptStore;
+import com.neuralmap.backend.processing.ProcessingState;
+import com.neuralmap.backend.processing.ProcessingStatus;
+import com.neuralmap.backend.processing.ProcessingTracker;
 import com.neuralmap.backend.support.PdfTestUtil;
 
 // Starts the whole app and sends fake HTTP requests to it (no real server port needed).
@@ -35,8 +44,28 @@ class DocumentControllerTest {
         registry.add("app.upload-dir", () -> uploadDir.toString());
     }
 
+    // Uploads now start AI processing in the background. This fake replaces the real Ollama client
+    // in this test (@Primary wins over OllamaClient), so tests never call the real model.
+    @TestConfiguration
+    static class FakeAiConfig {
+        @Bean
+        @Primary
+        AiClient fakeAiClient() {
+            return (prompt, schema) -> """
+                    {"concepts": [{"name": "Enzymes", "definition": "Proteins that speed up reactions.",
+                                   "category": "definition", "evidence": "Enzymes speed up reactions."}]}
+                    """;
+        }
+    }
+
     @Autowired
     MockMvc mvc;
+
+    @Autowired
+    ProcessingTracker tracker;
+
+    @Autowired
+    ConceptStore conceptStore;
 
     private MockMultipartFile file(byte[] content) {
         return new MockMultipartFile("file", "lecture.pdf", "application/pdf", content);
@@ -88,5 +117,23 @@ class DocumentControllerTest {
     void pagesOfUnknownIdReturns404() throws Exception {
         mvc.perform(get("/api/documents/{id}/pages", UUID.randomUUID()))
                 .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void uploadStartsBackgroundProcessingThatEndsDone() throws Exception {
+        String response = mvc.perform(multipart("/api/documents").file(file(PdfTestUtil.pdfBytes("Enzymes speed up reactions."))))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        UUID id = UUID.fromString(com.jayway.jsonpath.JsonPath.read(response, "$.id"));
+
+        // The work runs on another thread: wait up to 5 seconds for it to finish.
+        long deadline = System.currentTimeMillis() + 5000;
+        while (tracker.find(id).map(s -> s.status() != ProcessingStatus.DONE && s.status() != ProcessingStatus.FAILED).orElse(true)
+                && System.currentTimeMillis() < deadline) {
+            Thread.sleep(20);
+        }
+
+        assertEquals(new ProcessingState(ProcessingStatus.DONE, 1, 1, null), tracker.find(id).orElseThrow());
+        assertEquals("enzymes", conceptStore.find(id).orElseThrow().get(0).id());
     }
 }

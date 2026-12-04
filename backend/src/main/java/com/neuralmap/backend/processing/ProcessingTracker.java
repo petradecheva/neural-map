@@ -17,6 +17,11 @@ public class ProcessingTracker {
 
     private final Map<UUID, ProcessingState> states = new ConcurrentHashMap<>();
 
+    /** The document waits for its turn. */
+    public void queue(UUID id) {
+        states.put(id, new ProcessingState(ProcessingStatus.QUEUED, 0, 0, null));
+    }
+
     /** Processing of a document begins. */
     public void start(UUID id, int chunksTotal) {
         states.put(id, new ProcessingState(ProcessingStatus.PROCESSING, 0, chunksTotal, null));

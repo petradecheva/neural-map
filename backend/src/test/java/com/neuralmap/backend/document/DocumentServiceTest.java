@@ -7,6 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -25,6 +27,8 @@ class DocumentServiceTest {
 
     DocumentService service;
     DocumentStore store;
+    // A fake event publisher: it just collects the published events so tests can check them.
+    List<Object> published = new ArrayList<>();
 
     // Runs before every test: builds the service by hand with the real classes (no Spring needed).
     @BeforeEach
@@ -33,7 +37,8 @@ class DocumentServiceTest {
         service = new DocumentService(
                 new FileStorageService(tempDir.toString()),
                 new TextExtractionService(tempDir.toString()),
-                store);
+                store,
+                published::add);
     }
 
     private MockMultipartFile file(byte[] content) {
@@ -91,5 +96,20 @@ class DocumentServiceTest {
 
         assertTrue(store.find(id).isPresent());
         assertFalse(store.find(UUID.randomUUID()).isPresent());
+    }
+
+    @Test
+    void uploadAnnouncesTheNewDocument() {
+        Document doc = service.upload(file(PdfTestUtil.pdfBytes("Some readable text here.")));
+
+        assertEquals(List.of(new DocumentUploadedEvent(doc)), published);
+    }
+
+    @Test
+    void failedUploadAnnouncesNothing() {
+        assertThrows(InvalidDocumentException.class, () -> service.upload(file(PdfTestUtil.pdfBytes((String) null))));
+        assertThrows(InvalidDocumentException.class, () -> service.upload(file("not a pdf".getBytes())));
+
+        assertTrue(published.isEmpty());
     }
 }

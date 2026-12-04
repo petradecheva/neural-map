@@ -9,6 +9,7 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
@@ -20,11 +21,14 @@ public class DocumentService {
     private final FileStorageService fileService;
     private final TextExtractionService extractionService;
     private final DocumentStore docStore;
+    private final ApplicationEventPublisher events;
     private static final Logger log = LoggerFactory.getLogger(DocumentService.class);
-    public DocumentService(FileStorageService fileService, TextExtractionService extractionService, DocumentStore docStore){
+    public DocumentService(FileStorageService fileService, TextExtractionService extractionService, DocumentStore docStore,
+                           ApplicationEventPublisher events){
         this.fileService = fileService;
         this.extractionService = extractionService;
         this.docStore = docStore;
+        this.events = events;
     }
 
     public void validate(MultipartFile file)  {
@@ -47,16 +51,20 @@ public class DocumentService {
     public Document upload(MultipartFile file){
         validate(file);
         List<PageText> list;
+        Document doc;
         UUID id = fileService.save(file);
         try{
             list = extractionService.extract(id);
-            Document doc = new Document(id, file.getOriginalFilename(), file.getSize(), list);
+            doc = new Document(id, file.getOriginalFilename(), file.getSize(), list);
             docStore.save(doc);
-            return doc;
         } catch(RuntimeException e){
             fileService.delete(id);
             throw e;
         }
+        // Tell the rest of the app (the AI processing) that a new document is ready.
+        // Outside the try: a problem there must not delete the already saved upload.
+        events.publishEvent(new DocumentUploadedEvent(doc));
+        return doc;
         
     }
 
