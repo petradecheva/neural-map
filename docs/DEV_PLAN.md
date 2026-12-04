@@ -17,9 +17,10 @@ Last updated: 2026-11-25
 
 - Concept extraction: `ConceptPrompt` (max 8 per chunk, category enum incl. METHOD and OTHER), `ConceptValidator` (required fields, evidence must appear in the text, page taken from the quote), `ConceptExtractionService` (skips chunks with broken JSON, merges duplicates by id). Model temperature 0.2.
 - Full run (`ConceptExtractionCheck`, manual): 41-slide deck -> 31 concepts in 6.8 min, 81% verified quotes; 5-page text -> 10 concepts in 2.7 min, 90% verified quotes.
+- Background processing: after upload, concept extraction runs on one background thread (status QUEUED, PROCESSING, DONE, FAILED, NOT_STARTED, with chunk progress). `GET /api/documents/{id}/status` and `GET /api/documents/{id}/concepts` (409 until DONE).
+- Results saved next to the PDF: `<id>.meta.json` (file name, size) and `<id>.concepts.json`; restored after a restart. Documents interrupted by a restart stay NOT_STARTED (no automatic reprocessing).
 
 ## Next, in order
-4. **Background processing**: run AI work in the background, document status (`PROCESSING`, `DONE`, `FAILED`) with an endpoint to poll it, save results as a JSON file next to the PDF.
 5. **Thin frontend slice**: React + Vite + React Flow; upload a PDF and show the concepts as nodes.
 6. **Relationships**: second AI pass, validate types and concept references, show as edges.
 7. **Details and documents**: concept details panel with sources, `GET /api/documents` list, `DELETE /api/documents/{id}`.
@@ -33,4 +34,3 @@ Last updated: 2026-11-25
 ## Known small issues
 - Near-duplicates with different names are not merged (e.g. "Reference Dependence" and "Reference Point Dependence").
 - Categories fit computer science better than other subjects (e.g. a balance sheet becomes DATA_STRUCTURE, biases become EXAMPLE or THEORY).
-- `loadIDs` loses the original file name and size after a restart.
