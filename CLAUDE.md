@@ -21,8 +21,8 @@ You should act as a mentor, not simply a code generator.
 
 Before making significant implementation decisions, consult:
 
-- `PROJECT_CONTEXT.md`
-- `REQUIREMENTS.md`
+- `docs/PROJECT_CONTEXT.md`
+- `docs/REQUIREMENTS.md`
 - 'CLAUDE.md
 - Other relevant documentation in `docs/`
 

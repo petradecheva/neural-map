@@ -15,12 +15,15 @@ public class OllamaClient implements AiClient {
     private final RestClient restClient;
     private final String model;
     private final int contextSize;
+    private final double temperature;
     public OllamaClient(@Value("${app.ollama.base-url}") String baseUrl, 
                         @Value("${app.ollama.model}") String model, 
                         @Value("${app.ollama.timeout-seconds}") int timeoutSeconds,
-                        @Value("${app.ollama.context-size}") int contextSize){
+                        @Value("${app.ollama.context-size}") int contextSize,
+                        @Value("${app.ollama.temperature}") double temperature){
         this.model = model;
-        this.contextSize = contextSize;                    
+        this.contextSize = contextSize;
+        this.temperature = temperature;
         JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory();
         factory.setReadTimeout(Duration.ofSeconds(timeoutSeconds));
 
@@ -40,7 +43,7 @@ public class OllamaClient implements AiClient {
                                 "think", false,
                                 "messages", List.of(Map.of("role", "user", "content", prompt)),
                                 "format", schema,
-                                "options", Map.of("num_ctx", contextSize)
+                                "options", Map.of("num_ctx", contextSize, "temperature", temperature)
                                 );
         try {
             Map<?, ?> response = restClient.post()

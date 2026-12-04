@@ -51,7 +51,7 @@ class ConceptSpeedCheck {
         sorted.sort(Comparator.comparingInt(c -> c.text().length()));
         List<TextChunk> samples = List.of(sorted.get(sorted.size() / 2), sorted.get(sorted.size() - 1));
 
-        OllamaClient ai = new OllamaClient("http://localhost:11434", "qwen3.5:4b", 600, 8192);
+        OllamaClient ai = new OllamaClient("http://localhost:11434", "qwen3.5:4b", 600, 8192, 0.2);
         long totalMs = 0;
         for (TextChunk chunk : samples) {
             long start = System.currentTimeMillis();

@@ -10,11 +10,12 @@ import com.neuralmap.backend.document.PageText;
 public class ConceptValidator { 
     
     public Optional<Concept> validate(RawConcept raw, TextChunk chunk, List<PageText> pages) {
-        String rawName = raw.name().strip();
-        String rawDefinition = raw.definition().strip();
+        // check for null BEFORE calling methods on raw, otherwise a missing field crashes with NullPointerException
         if(raw == null || raw.name() == null || raw.definition() == null || raw.definition().isBlank()|| raw.name().isBlank()){
             return Optional.empty();
         }
+        String rawName = raw.name().strip();
+        String rawDefinition = raw.definition().strip();
         String id = toId(rawName);
         if(id.isEmpty()) {
             return Optional.empty();

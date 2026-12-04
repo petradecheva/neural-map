@@ -15,8 +15,10 @@ Last updated: 2026-11-25
 - Ollama context window set to 8192 tokens (`app.ollama.context-size`)
 - Speed test (`ConceptSpeedCheck`, manual): ~70-120 s per chunk on CPU. 35-page summary: 9 chunks, ~15 min for concepts. 41-slide deck: 5 chunks, ~9 min. Time depends mostly on the number of calls and the answer length.
 
+- Concept extraction: `ConceptPrompt` (max 8 per chunk, category enum incl. METHOD and OTHER), `ConceptValidator` (required fields, evidence must appear in the text, page taken from the quote), `ConceptExtractionService` (skips chunks with broken JSON, merges duplicates by id). Model temperature 0.2.
+- Full run (`ConceptExtractionCheck`, manual): 41-slide deck -> 31 concepts in 6.8 min, 81% verified quotes; 5-page text -> 10 concepts in 2.7 min, 90% verified quotes.
+
 ## Next, in order
-3. **Concept extraction**: prompt + JSON schema per chunk (category `enum`, ~8 concepts max); validate output (required fields, no empty definitions); check that the evidence quote really appears in the text (ignore case and extra spaces, reject quotes with "...") and use it to find the page; merge duplicate concepts (case-insensitive names).
 4. **Background processing**: run AI work in the background, document status (`PROCESSING`, `DONE`, `FAILED`) with an endpoint to poll it, save results as a JSON file next to the PDF.
 5. **Thin frontend slice**: React + Vite + React Flow; upload a PDF and show the concepts as nodes.
 6. **Relationships**: second AI pass, validate types and concept references, show as edges.
@@ -29,4 +31,6 @@ Last updated: 2026-11-25
 - A cloud model is only an opt-in fallback if the local model is too slow, and needs a product decision first.
 
 ## Known small issues
+- Near-duplicates with different names are not merged (e.g. "Reference Dependence" and "Reference Point Dependence").
+- Categories fit computer science better than other subjects (e.g. a balance sheet becomes DATA_STRUCTURE, biases become EXAMPLE or THEORY).
 - `loadIDs` loses the original file name and size after a restart.
