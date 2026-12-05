@@ -6,10 +6,12 @@ import type { DocumentSummary } from '../types/api'
 export function useDocuments() {
   const [documents, setDocuments] = useState<DocumentSummary[]>([])
   const [error, setError] = useState<string | null>(null)
+  const [loaded, setLoaded] = useState(false) // false until the first list has arrived
 
   function show(result: DocumentSummary[]) {
     setDocuments(result)
     setError(null)
+    setLoaded(true)
   }
 
   function showError(e: unknown) {
@@ -39,5 +41,5 @@ export function useDocuments() {
     }
   }, [])
 
-  return { documents, error, reload }
+  return { documents, loaded, error, reload }
 }

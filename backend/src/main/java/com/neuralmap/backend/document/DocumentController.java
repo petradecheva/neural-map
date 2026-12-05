@@ -4,12 +4,12 @@ import java.util.List;
 import java.util.UUID;
 
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
-import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -24,11 +24,13 @@ public class DocumentController {
         
     }
 
+    /** 201 Created for a new document; 200 OK if the same file was already uploaded (nothing new was created). */
     @PostMapping
-    @ResponseStatus(HttpStatus.CREATED)
-    public UploadResponse upload(@RequestParam("file") MultipartFile file){
-        Document doc = docService.upload(file);
-       return new UploadResponse(doc.id(), doc.fileName(), doc.sizeBytes(), doc.pages().size());
+    public ResponseEntity<UploadResponse> upload(@RequestParam("file") MultipartFile file){
+        UploadResult result = docService.upload(file);
+        Document doc = result.document();
+        UploadResponse body = new UploadResponse(doc.id(), doc.fileName(), doc.sizeBytes(), doc.pages().size(), result.duplicate());
+        return ResponseEntity.status(result.duplicate() ? HttpStatus.OK : HttpStatus.CREATED).body(body);
     }
 
     @GetMapping("/{id}/pages")

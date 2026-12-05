@@ -25,9 +25,16 @@ class MetadataStoreTest {
 
     @Test
     void savedMetadataIsReadBackByANewStore() {
-        newStore().save(id, new DocumentMetadata("Lecture 4 – Prospect Theory.pdf", 1234));
+        newStore().save(id, new DocumentMetadata("Lecture 4 – Prospect Theory.pdf", 1234, "abc123"));
 
-        assertEquals(new DocumentMetadata("Lecture 4 – Prospect Theory.pdf", 1234), newStore().find(id).orElseThrow());
+        assertEquals(new DocumentMetadata("Lecture 4 – Prospect Theory.pdf", 1234, "abc123"), newStore().find(id).orElseThrow());
+    }
+
+    @Test
+    void fileWithoutFingerprintLoadsWithNull() throws Exception {
+        Files.writeString(tempDir.resolve(id + ".meta.json"), "{\"fileName\":\"old.pdf\",\"sizeBytes\":5}");
+
+        assertEquals(new DocumentMetadata("old.pdf", 5, null), newStore().find(id).orElseThrow());
     }
 
     @Test

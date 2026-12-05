@@ -21,9 +21,12 @@ import DetailsPanel from './DetailsPanel'
 // Outside the component on purpose: a new object on every render makes React Flow redraw all nodes.
 const nodeTypes: NodeTypes = { concept: ConceptCard }
 
-type Props = { graph: KnowledgeGraph }
+type Props = {
+  graph: KnowledgeGraph
+  onConceptSelected: (conceptId: string | null) => void // e.g. so the chat knows which concept is meant
+}
 
-export default function ConceptGraph({ graph }: Props) {
+export default function ConceptGraph({ graph, onConceptSelected }: Props) {
   const [nodes, setNodes, onNodesChange] = useNodesState(toNodes(graph.concepts, layoutGraph(graph)))
   const [selection, setSelection] = useState<Selection>(null)
   // React Flow gives us its "instance" once it is ready; we use it to zoom to a concept.
@@ -35,6 +38,7 @@ export default function ConceptGraph({ graph }: Props) {
   // Selects in our state and marks the card as selected in React Flow (the ring around it).
   function select(next: Selection) {
     setSelection(next)
+    onConceptSelected(next?.kind === 'concept' ? next.id : null)
     setNodes((current) =>
       current.map((node) => ({ ...node, selected: next?.kind === 'concept' && node.id === next.id })),
     )

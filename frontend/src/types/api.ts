@@ -3,6 +3,7 @@ export type UploadResponse = {
   fileName: string
   sizeBytes: number
   pageCount: number
+  duplicate: boolean // true = this file was uploaded before; this is the existing document
 }
 
 export type ProcessingStatus = 'NOT_STARTED' | 'QUEUED' | 'PROCESSING' | 'DONE' | 'FAILED'
@@ -60,4 +61,10 @@ export type DocumentSummary = {
   sizeBytes: number
   pageCount: number
   status: ProcessingStatus
+}
+
+export type ChatAnswer = {
+  answer: string // written by the AI, never a quote
+  supported: boolean // false = the document does not cover the question
+  pages: number[] // pages the answer is based on (only pages that were really sent to the AI)
 }

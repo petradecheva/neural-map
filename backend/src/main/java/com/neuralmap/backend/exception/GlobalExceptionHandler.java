@@ -2,6 +2,7 @@ package com.neuralmap.backend.exception;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
@@ -54,6 +55,22 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(DocumentBusyException.class)
     public ResponseEntity<ErrorResponse> handleDocumentBusy(DocumentBusyException ex) {
         return build(HttpStatus.CONFLICT, ex.getMessage());
+    }
+
+    @ExceptionHandler(InvalidRequestException.class)
+    public ResponseEntity<ErrorResponse> handleInvalidRequest(InvalidRequestException ex) {
+        return build(HttpStatus.BAD_REQUEST, ex.getMessage());
+    }
+
+    /** The request body is missing or not valid JSON. */
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<ErrorResponse> handleUnreadableBody(HttpMessageNotReadableException ex) {
+        return build(HttpStatus.BAD_REQUEST, "The request body is missing or is not valid JSON.");
+    }
+
+    @ExceptionHandler(ConceptNotFoundException.class)
+    public ResponseEntity<ErrorResponse> handleConceptNotFound(ConceptNotFoundException ex) {
+        return build(HttpStatus.NOT_FOUND, ex.getMessage());
     }
 
     @ExceptionHandler(AiException.class)

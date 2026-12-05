@@ -1,4 +1,4 @@
-import type { DocumentSummary, ErrorResponse, KnowledgeGraph, ProcessingState, UploadResponse } from '../types/api'
+import type { ChatAnswer, DocumentSummary, ErrorResponse, KnowledgeGraph, ProcessingState, UploadResponse } from '../types/api'
 
 // Throws an Error with the backend's message if the request failed.
 async function throwIfFailed(response: Response): Promise<void> {
@@ -46,4 +46,20 @@ export async function listDocuments(): Promise<DocumentSummary[]> {
 export async function deleteDocument(id: string): Promise<void> {
   const response = await fetch(`/api/documents/${id}`, { method: 'DELETE' })
   await throwIfFailed(response)
+}
+
+// Runs the AI again on a saved document. The backend answers 202 with the new state (QUEUED).
+export async function reprocessDocument(id: string): Promise<ProcessingState> {
+  const response = await fetch(`/api/documents/${id}/process`, { method: 'POST' })
+  return readJson<ProcessingState>(response)
+}
+
+// Asks the AI a question about the document, optionally about one concept. Takes about 30 s to 2 min on a CPU.
+export async function askQuestion(id: string, question: string, conceptId: string | null): Promise<ChatAnswer> {
+  const response = await fetch(`/api/documents/${id}/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ question, conceptId }),
+  })
+  return readJson<ChatAnswer>(response)
 }

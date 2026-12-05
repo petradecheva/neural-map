@@ -51,8 +51,17 @@ public class DocumentService {
         
     }
 
-    public Document upload(MultipartFile file){
+    /**
+     * Saves and reads a new PDF, then starts the AI processing.
+     * If exactly the same file was uploaded before, nothing is saved: the existing document is returned.
+     */
+    public UploadResult upload(MultipartFile file){
         validate(file);
+        String hash = fileService.hash(file);
+        var existing = docStore.findByHash(hash);
+        if (existing.isPresent()) {
+            return new UploadResult(existing.get(), true);
+        }
         List<PageText> list;
         Document doc;
         UUID id = fileService.save(file);
@@ -62,8 +71,9 @@ public class DocumentService {
             String fileName = file.getOriginalFilename() == null || file.getOriginalFilename().isBlank()
                     ? "document.pdf" : file.getOriginalFilename();
             doc = new Document(id, fileName, file.getSize(), list);
-            metadataStore.save(id, new DocumentMetadata(fileName, file.getSize()));
+            metadataStore.save(id, new DocumentMetadata(fileName, file.getSize(), hash));
             docStore.save(doc);
+            docStore.saveHash(id, hash);
         } catch(RuntimeException e){
             fileService.delete(id);
             throw e;
@@ -71,7 +81,7 @@ public class DocumentService {
         // Tell the rest of the app (the AI processing) that a new document is ready.
         // Outside the try: a problem there must not delete the already saved upload.
         events.publishEvent(new DocumentUploadedEvent(doc));
-        return doc;
+        return new UploadResult(doc, false);
         
     }
 
@@ -103,9 +113,15 @@ public class DocumentService {
             try {
             List<PageText> list = extractionService.extract(id);
             // original name and size from <id>.meta.json; older uploads without it get the id as name
-            DocumentMetadata meta = metadataStore.find(id).orElse(new DocumentMetadata(id + ".pdf", 0));
+            DocumentMetadata meta = metadataStore.find(id).orElse(new DocumentMetadata(id + ".pdf", 0, null));
+            if (meta.contentHash() == null) {
+                // saved before fingerprints existed: compute it once and keep it in the meta file
+                meta = new DocumentMetadata(meta.fileName(), meta.sizeBytes(), fileService.hash(id));
+                metadataStore.save(id, meta);
+            }
             Document doc = new Document(id, meta.fileName(), meta.sizeBytes(), list);
             docStore.save(doc);
+            docStore.saveHash(id, meta.contentHash());
             } catch( RuntimeException e){
                 log.warn("Could not load document {}: {}", id, e.getMessage());
             }

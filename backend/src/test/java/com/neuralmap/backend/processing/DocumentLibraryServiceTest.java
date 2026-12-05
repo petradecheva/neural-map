@@ -13,6 +13,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import com.neuralmap.backend.ai.AiClient;
 import com.neuralmap.backend.document.Document;
 import com.neuralmap.backend.document.DocumentMetadata;
 import com.neuralmap.backend.document.DocumentService;
@@ -23,7 +24,14 @@ import com.neuralmap.backend.document.PageText;
 import com.neuralmap.backend.document.TextExtractionService;
 import com.neuralmap.backend.exception.DocumentBusyException;
 import com.neuralmap.backend.exception.DocumentNotFoundException;
+import com.neuralmap.backend.extraction.ChunkingService;
+import com.neuralmap.backend.extraction.ConceptExtractionService;
+import com.neuralmap.backend.extraction.ConceptPrompt;
+import com.neuralmap.backend.extraction.ConceptValidator;
 import com.neuralmap.backend.extraction.KnowledgeGraph;
+import com.neuralmap.backend.extraction.RelationshipExtractionService;
+import com.neuralmap.backend.extraction.RelationshipPrompt;
+import com.neuralmap.backend.extraction.RelationshipValidator;
 
 import tools.jackson.databind.json.JsonMapper;
 
@@ -40,6 +48,14 @@ class DocumentLibraryServiceTest {
     private MetadataStore metadataStore;
     private DocumentLibraryService library;
 
+    // processing jobs are only collected; a test runs them when it wants
+    private final List<Runnable> waitingJobs = new java.util.ArrayList<>();
+    private final AiClient fakeAi = (prompt, schema) -> prompt.startsWith("You find the relationships")
+            ? "{\"relationships\": []}"
+            : """
+              {"concepts": [{"name": "Fresh Concept", "definition": "New.", "category": "other", "evidence": "x"}]}
+              """;
+
     private final UUID done = UUID.randomUUID();
     private final UUID busy = UUID.randomUUID();
 
@@ -51,7 +67,13 @@ class DocumentLibraryServiceTest {
         DocumentService documents = new DocumentService(new FileStorageService(dir), new TextExtractionService(dir),
                 documentStore, metadataStore, event -> { });
         ProcessingResultService results = new ProcessingResultService(documents, tracker, graphStore);
-        library = new DocumentLibraryService(documents, results, tracker, graphStore);
+        ConceptExtractionService concepts = new ConceptExtractionService(
+                fakeAi, new ConceptPrompt(), new ConceptValidator(), jsonMapper);
+        RelationshipExtractionService relationships = new RelationshipExtractionService(
+                fakeAi, new RelationshipPrompt(), new RelationshipValidator(), jsonMapper);
+        ConceptProcessingService processing = new ConceptProcessingService(
+                new ChunkingService(), concepts, relationships, tracker, graphStore, waitingJobs::add);
+        library = new DocumentLibraryService(documents, results, tracker, graphStore, processing);
 
         addDocument(done, "b-lecture.pdf");
         graphStore.save(done, new KnowledgeGraph(List.of(), List.of()));
@@ -64,8 +86,10 @@ class DocumentLibraryServiceTest {
 
     private void addDocument(UUID id, String name) throws Exception {
         Files.writeString(tempDir.resolve(id + ".pdf"), "%PDF- fake");
-        metadataStore.save(id, new DocumentMetadata(name, 10));
-        documentStore.save(new Document(id, name, 10, List.of(new PageText(1, "text", false), new PageText(2, "more", false))));
+        metadataStore.save(id, new DocumentMetadata(name, 10, null));
+        documentStore.save(new Document(id, name, 10, List.of(
+                new PageText(1, "Fresh Concept is explained on this page with enough words.", false),
+                new PageText(2, "More text on the second page of this document.", false))));
     }
 
     @Test
@@ -124,5 +148,35 @@ class DocumentLibraryServiceTest {
         setUp();
 
         assertThrows(DocumentNotFoundException.class, () -> library.delete(UUID.randomUUID()));
+    }
+
+    // ---- process again
+
+    @Test
+    void doneDocumentCanBeProcessedAgainAndGetsANewGraph() throws Exception {
+        setUp();
+
+        ProcessingState state = library.reprocess(done);
+
+        assertEquals(ProcessingStatus.QUEUED, state.status());
+        assertEquals(1, waitingJobs.size());
+        waitingJobs.get(0).run(); // the background job
+        assertEquals(ProcessingStatus.DONE, tracker.find(done).orElseThrow().status());
+        assertEquals("fresh-concept", graphStore.find(done).orElseThrow().concepts().get(0).id());
+    }
+
+    @Test
+    void documentBeingProcessedCannotBeProcessedAgain() throws Exception {
+        setUp();
+
+        assertThrows(DocumentBusyException.class, () -> library.reprocess(busy));
+        assertTrue(waitingJobs.isEmpty());
+    }
+
+    @Test
+    void unknownDocumentCannotBeProcessed() throws Exception {
+        setUp();
+
+        assertThrows(DocumentNotFoundException.class, () -> library.reprocess(UUID.randomUUID()));
     }
 }

@@ -2,9 +2,14 @@ package com.neuralmap.backend.document;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.DigestInputStream;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.Stream;
@@ -36,6 +41,37 @@ public class FileStorageService {
         return id;
         
     }
+    /** SHA-256 fingerprint of an uploaded file: the same bytes always give the same 64-character text. */
+    public String hash(MultipartFile file) {
+        try (InputStream content = file.getInputStream()) {
+            return hash(content);
+        } catch (IOException e) {
+            throw new DocumentStorageException("There is a problem reading the document.", e);
+        }
+    }
+
+    /** Fingerprint of a PDF that is already saved (for files from before fingerprints existed). */
+    public String hash(UUID id) {
+        try (InputStream content = Files.newInputStream(uploadDir.resolve(id + ".pdf"))) {
+            return hash(content);
+        } catch (IOException e) {
+            throw new DocumentStorageException("There is a problem reading the document.", e);
+        }
+    }
+
+    private String hash(InputStream content) throws IOException {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            // reads the stream in pieces, so a big PDF is never fully in memory
+            try (DigestInputStream in = new DigestInputStream(content, digest)) {
+                in.transferTo(OutputStream.nullOutputStream());
+            }
+            return HexFormat.of().formatHex(digest.digest());
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 is always available in Java", e);
+        }
+    }
+
     public void delete(UUID id){
         try {
             Files.deleteIfExists(uploadDir.resolve(id+".pdf"));

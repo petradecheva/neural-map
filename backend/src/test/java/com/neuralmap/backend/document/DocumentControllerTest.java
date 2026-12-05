@@ -51,10 +51,14 @@ class DocumentControllerTest {
         @Bean
         @Primary
         AiClient fakeAiClient() {
-            return (prompt, schema) -> """
-                    {"concepts": [{"name": "Enzymes", "definition": "Proteins that speed up reactions.",
-                                   "category": "definition", "evidence": "Enzymes speed up reactions."}]}
-                    """;
+            return (prompt, schema) -> prompt.startsWith("You answer a student's question")
+                    ? """
+                      {"supported": true, "answer": "Enzymes make reactions faster.", "pages": [1]}
+                      """
+                    : """
+                      {"concepts": [{"name": "Enzymes", "definition": "Proteins that speed up reactions.",
+                                     "category": "definition", "evidence": "Enzymes speed up reactions."}]}
+                      """;
         }
     }
 
@@ -267,5 +271,99 @@ class DocumentControllerTest {
         mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete("/api/documents/{id}", id))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.message").value("This document is being processed. Please wait until it is finished."));
+    }
+
+    // ---- duplicates and process again
+
+    @Test
+    void sameFileUploadedTwiceReturns200WithTheSameId() throws Exception {
+        byte[] pdf = PdfTestUtil.pdfBytes("A lecture about duplicate detection.");
+
+        String first = mvc.perform(multipart("/api/documents").file(file(pdf)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.duplicate").value(false))
+                .andReturn().getResponse().getContentAsString();
+        String id = com.jayway.jsonpath.JsonPath.read(first, "$.id");
+
+        mvc.perform(multipart("/api/documents").file(file(pdf)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.duplicate").value(true))
+                .andExpect(jsonPath("$.id").value(id));
+    }
+
+    @Test
+    void processAgainReturns202() throws Exception {
+        UUID id = uploadAndWait();
+
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/documents/{id}/process", id))
+                .andExpect(status().isAccepted());
+    }
+
+    @Test
+    void processAgainWhileProcessingReturns409() throws Exception {
+        UUID id = UUID.randomUUID();
+        documentStore.save(new Document(id, "slow.pdf", 1, java.util.List.of(new PageText(1, "text", false))));
+        tracker.start(id, 4);
+
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/documents/{id}/process", id))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value("This document is already being processed."));
+    }
+
+    @Test
+    void processAgainOfUnknownDocumentReturns404() throws Exception {
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/documents/{id}/process", UUID.randomUUID()))
+                .andExpect(status().isNotFound());
+    }
+
+    // ---- AI chat (step 8)
+
+    private org.springframework.test.web.servlet.ResultActions ask(Object id, String json) throws Exception {
+        return mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/documents/{id}/chat", id)
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                .content(json));
+    }
+
+    @Test
+    void chatReturnsTheAnswerWithPages() throws Exception {
+        UUID id = uploadAndWait();
+
+        ask(id, "{\"question\": \"What do enzymes do?\", \"conceptId\": \"enzymes\"}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.answer").value("Enzymes make reactions faster."))
+                .andExpect(jsonPath("$.supported").value(true))
+                .andExpect(jsonPath("$.pages[0]").value(1));
+    }
+
+    @Test
+    void chatWithEmptyQuestionReturns400() throws Exception {
+        UUID id = uploadAndWait();
+
+        ask(id, "{\"question\": \" \"}")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Please type a question."));
+    }
+
+    @Test
+    void chatWithBrokenJsonReturns400() throws Exception {
+        UUID id = uploadAndWait();
+
+        ask(id, "{ not json").andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void chatAboutUnknownConceptReturns404() throws Exception {
+        UUID id = uploadAndWait();
+
+        ask(id, "{\"question\": \"Why?\", \"conceptId\": \"nope\"}").andExpect(status().isNotFound());
+    }
+
+    @Test
+    void chatWhileProcessingReturns409() throws Exception {
+        UUID id = UUID.randomUUID();
+        documentStore.save(new Document(id, "slow.pdf", 1, java.util.List.of(new PageText(1, "text", false))));
+        tracker.start(id, 4);
+
+        ask(id, "{\"question\": \"Why?\"}").andExpect(status().isConflict());
     }
 }
