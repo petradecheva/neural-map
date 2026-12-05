@@ -1,6 +1,6 @@
 # NeuralMap Dev Plan
 
-Last updated: 2026-11-25
+Last updated: 2026-12-04
 
 ## Done
 - Spring Boot backend (Gradle, Java 17), health check
@@ -22,15 +22,29 @@ Last updated: 2026-11-25
 
 ## Next, in order
 5. **Thin frontend slice**: React + Vite + React Flow; upload a PDF and show the concepts as nodes.
+   - 5a setup (Vite, React, TypeScript, Tailwind, React Flow) - done
+   - 5b upload screen with processing progress - done
+   - 5c graph view: load concepts when DONE, nodes coloured by category, simple grid layout - done (light mode forced: React Flow 13 follows the system dark mode)
+   - 5d **Graph polish**: custom node design (rounded card, category badge, shadow, hover effect), nodes fade in when the graph appears, `<MiniMap />` - done
 6. **Relationships**: second AI pass, validate types and concept references, show as edges.
+   - Backend: `RelationshipPrompt` (concept ids as a JSON-schema enum, max 8 per chunk, the 8 PRD types), `RelationshipValidator` (both ends must exist and differ, unknown type -> RELATED_TO, quote must appear in the PDF or evidence is null), `RelationshipExtractionService` (per chunk, only concepts on its pages or named in its text, skips chunks with fewer than 2). Saved with the concepts as one `KnowledgeGraph` by `GraphStore` (same `<id>.concepts.json` file, old files load with no relationships). `GET /api/documents/{id}/graph`. Progress counts every chunk twice (concepts pass + relationships pass).
+   - Frontend: `@dagrejs/dagre` layout (general concept above, arrows point up; concepts without relationships in a grid below), labelled lines, arrow except for "related to", dashed = no verified quote, the selected concept's lines are highlighted and animated.
+   - Real run (TextHeavy.pdf): 10 concepts, 11 relationships in 6 min (was ~4 min with concepts only); about 8 of 11 look right, 8 of 11 have a verified quote. The prompt asks for "source type target" in sentence order with an example per type, and contradicting opposite-direction duplicates are dropped; before that the model often reversed the direction.
 7. **Details and documents**: concept details panel with sources, `GET /api/documents` list, `DELETE /api/documents/{id}`.
+   - 7a details panel: click a concept (category, AI summary, quote + page or "no quote found", clickable connections) or a line (sentence, AI explanation, quote + page or "only inferred"). AI text and PDF quotes are labelled differently. Clicking a concept name in the panel zooms to it.
+   - 7b `GET /api/documents` (name, pages, status; sorted by name) and `DELETE /api/documents/{id}` (204; deletes PDF, meta and graph; 409 while QUEUED/PROCESSING). Frontend: sidebar with upload + document list, open any document, delete with a confirm dialog. Each opened document is a `DocumentView` with `key={id}`, so no state leaks between documents.
 8. **AI chat (FR-09)**: answers grounded in the PDF; start with simple context (concept, evidence, page chunks).
 
 ## Decisions
 - Plain Spring `RestClient` for Ollama instead of Spring AI or LangChain4j. Revisit for the AI chat if needed.
 - PostgreSQL later (P1); JSON files on disk until then.
+- Graph stays 2D with React Flow. A 3D view (e.g. `react-force-graph-3d`) is only an optional extra after the MVP: harder to read and click, and a new large dependency.
 - A cloud model is only an opt-in fallback if the local model is too slow, and needs a product decision first.
 
 ## Known small issues
+- Relationships are only found between concepts of the same chunk (no cross-chunk relationships).
+- Documents processed before step 6 have no relationships; there is no "process again" button (upload again instead).
+- Processing takes about 1.5x as long since step 6 (two AI passes).
+- The model still sometimes reverses a direction, mostly with USED_BY ("A used by B" when the text says A uses B).
 - Near-duplicates with different names are not merged (e.g. "Reference Dependence" and "Reference Point Dependence").
 - Categories fit computer science better than other subjects (e.g. a balance sheet becomes DATA_STRUCTURE, biases become EXAMPLE or THEORY).

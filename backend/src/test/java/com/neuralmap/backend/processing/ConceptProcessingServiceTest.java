@@ -21,10 +21,33 @@ import com.neuralmap.backend.extraction.ChunkingService;
 import com.neuralmap.backend.extraction.ConceptExtractionService;
 import com.neuralmap.backend.extraction.ConceptPrompt;
 import com.neuralmap.backend.extraction.ConceptValidator;
+import com.neuralmap.backend.extraction.KnowledgeGraph;
+import com.neuralmap.backend.extraction.RelationshipExtractionService;
+import com.neuralmap.backend.extraction.RelationshipPrompt;
+import com.neuralmap.backend.extraction.RelationshipType;
+import com.neuralmap.backend.extraction.RelationshipValidator;
 
 import tools.jackson.databind.json.JsonMapper;
 
 class ConceptProcessingServiceTest {
+
+    // The fake AI tells the two passes apart by the start of the prompt.
+    private static final String TWO_CONCEPTS = """
+            {"concepts": [
+              {"name": "Atomicity", "definition": "All or nothing.", "category": "principle",
+               "evidence": "all operations are rolled back"},
+              {"name": "Transaction", "definition": "A unit of work.", "category": "definition",
+               "evidence": "the execution of the transaction"}]}
+            """;
+    private static final String ONE_RELATIONSHIP = """
+            {"relationships": [{"source": "atomicity", "target": "transaction", "type": "part_of",
+              "explanation": "Atomicity is a property of a transaction.",
+              "evidence": "Atomicity: if an error occurs during the execution of the transaction"}]}
+            """;
+
+    private static String answer(String prompt) {
+        return prompt.startsWith("You find the relationships") ? ONE_RELATIONSHIP : TWO_CONCEPTS;
+    }
 
     private static final String ONE_CONCEPT = """
             {"concepts": [{"name": "Atomicity", "definition": "All or nothing.", "category": "principle",
@@ -35,7 +58,7 @@ class ConceptProcessingServiceTest {
     @TempDir
     static Path tempDir;
 
-    private final ConceptStore store = new ConceptStore(tempDir.toString(), JsonMapper.builder().build());
+    private final GraphStore store = new GraphStore(tempDir.toString(), JsonMapper.builder().build());
 
     private final Document document = new Document(UUID.randomUUID(), "notes.pdf", 100, List.of(
             new PageText(1, "Atomicity: if an error occurs during the execution of the transaction, all operations are rolled back.", false)));
@@ -46,7 +69,9 @@ class ConceptProcessingServiceTest {
     private ConceptProcessingService service(AiClient ai, Executor executor) {
         ConceptExtractionService extraction = new ConceptExtractionService(
                 ai, new ConceptPrompt(), new ConceptValidator(), JsonMapper.builder().build());
-        return new ConceptProcessingService(new ChunkingService(), extraction, tracker, store, executor);
+        RelationshipExtractionService relationships = new RelationshipExtractionService(
+                ai, new RelationshipPrompt(), new RelationshipValidator(), JsonMapper.builder().build());
+        return new ConceptProcessingService(new ChunkingService(), extraction, relationships, tracker, store, executor);
     }
 
     private ProcessingState state() {
@@ -68,13 +93,34 @@ class ConceptProcessingServiceTest {
     }
 
     @Test
-    void successfulRunStoresConceptsAndEndsDone() {
-        ConceptProcessingService service = service((p, s) -> ONE_CONCEPT, Runnable::run);
+    void successfulRunStoresConceptsAndRelationshipsAndEndsDone() {
+        ConceptProcessingService service = service((p, s) -> answer(p), Runnable::run);
 
         service.submit(document);
 
-        assertEquals(new ProcessingState(ProcessingStatus.DONE, 1, 1, null), state());
-        assertEquals("atomicity", store.find(document.id()).orElseThrow().get(0).id());
+        // 1 chunk, counted twice: once for concepts, once for relationships
+        assertEquals(new ProcessingState(ProcessingStatus.DONE, 2, 2, null), state());
+        KnowledgeGraph graph = store.find(document.id()).orElseThrow();
+        assertEquals(List.of("atomicity", "transaction"), graph.concepts().stream().map(c -> c.id()).toList());
+        assertEquals(1, graph.relationships().size());
+        assertEquals("atomicity--part_of--transaction", graph.relationships().get(0).id());
+        assertEquals(RelationshipType.PART_OF, graph.relationships().get(0).type());
+    }
+
+    @Test
+    void progressContinuesThroughTheRelationshipPass() {
+        List<ProcessingState> seen = new ArrayList<>();
+        ConceptProcessingService service = service((p, s) -> {
+            seen.add(state());
+            return answer(p);
+        }, Runnable::run);
+
+        service.submit(document);
+
+        assertEquals(List.of(
+                new ProcessingState(ProcessingStatus.PROCESSING, 0, 2, null),  // asking for concepts
+                new ProcessingState(ProcessingStatus.PROCESSING, 1, 2, null)), // asking for relationships
+                seen);
     }
 
     @Test
@@ -88,7 +134,7 @@ class ConceptProcessingServiceTest {
 
         service.submit(document);
 
-        assertEquals(List.of(new ProcessingState(ProcessingStatus.PROCESSING, 0, 1, null)), seen);
+        assertEquals(List.of(new ProcessingState(ProcessingStatus.PROCESSING, 0, 2, null)), seen);
     }
 
     @Test
@@ -99,7 +145,7 @@ class ConceptProcessingServiceTest {
 
         service.submit(document);
 
-        assertEquals(new ProcessingState(ProcessingStatus.FAILED, 0, 1, "The AI model is not available."), state());
+        assertEquals(new ProcessingState(ProcessingStatus.FAILED, 0, 2, "The AI model is not available."), state());
         assertTrue(store.find(document.id()).isEmpty());
     }
 

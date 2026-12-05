@@ -18,12 +18,16 @@ import com.neuralmap.backend.document.DocumentUploadedEvent;
 import com.neuralmap.backend.extraction.ChunkingService;
 import com.neuralmap.backend.extraction.Concept;
 import com.neuralmap.backend.extraction.ConceptExtractionService;
+import com.neuralmap.backend.extraction.KnowledgeGraph;
+import com.neuralmap.backend.extraction.Relationship;
+import com.neuralmap.backend.extraction.RelationshipExtractionService;
 import com.neuralmap.backend.extraction.TextChunk;
 
 import jakarta.annotation.PreDestroy;
 
 /**
- * Runs the AI concept extraction in the background after an upload.
+ * Runs the AI extraction in the background after an upload: first the concepts, then the relationships
+ * between them (two passes over the chunks, so the progress counts every chunk twice).
  * Documents are processed one at a time (a single worker thread), because the local model
  * can only work on one request at a time anyway; the others wait with status QUEUED.
  */
@@ -34,15 +38,17 @@ public class ConceptProcessingService {
 
     private final ChunkingService chunking;
     private final ConceptExtractionService extraction;
+    private final RelationshipExtractionService relationships;
     private final ProcessingTracker tracker;
-    private final ConceptStore store;
+    private final GraphStore store;
     private final Executor executor;
 
     /** Used by Spring: creates its own single background thread. */
     @Autowired
     public ConceptProcessingService(ChunkingService chunking, ConceptExtractionService extraction,
-                                    ProcessingTracker tracker, ConceptStore store) {
-        this(chunking, extraction, tracker, store, Executors.newSingleThreadExecutor(task -> {
+                                    RelationshipExtractionService relationships,
+                                    ProcessingTracker tracker, GraphStore store) {
+        this(chunking, extraction, relationships, tracker, store, Executors.newSingleThreadExecutor(task -> {
             Thread thread = new Thread(task, "concept-processing");
             thread.setDaemon(true); // don't keep the app alive on shutdown
             return thread;
@@ -51,9 +57,11 @@ public class ConceptProcessingService {
 
     /** Used by tests: they pass an executor that runs the job right away, or later on demand. */
     ConceptProcessingService(ChunkingService chunking, ConceptExtractionService extraction,
-                             ProcessingTracker tracker, ConceptStore store, Executor executor) {
+                             RelationshipExtractionService relationships,
+                             ProcessingTracker tracker, GraphStore store, Executor executor) {
         this.chunking = chunking;
         this.extraction = extraction;
+        this.relationships = relationships;
         this.tracker = tracker;
         this.store = store;
         this.executor = executor;
@@ -77,15 +85,19 @@ public class ConceptProcessingService {
         long startTime = System.currentTimeMillis();
         try {
             List<TextChunk> chunks = chunking.chunk(document.pages());
-            tracker.start(id, chunks.size());
-            log.info("Processing {} ({}): {} chunks", document.fileName(), id, chunks.size());
+            int passSize = chunks.size();
+            tracker.start(id, 2 * passSize); // pass 1: concepts, pass 2: relationships
+            log.info("Processing {} ({}): {} chunks", document.fileName(), id, passSize);
 
             List<Concept> concepts = extraction.extract(chunks, document.pages(),
                     (done, total) -> tracker.progress(id, done));
+            List<Relationship> found = relationships.extract(chunks, document.pages(), concepts,
+                    (done, total) -> tracker.progress(id, passSize + done));
 
-            store.save(id, concepts);
+            store.save(id, new KnowledgeGraph(concepts, found));
             tracker.finish(id);
-            log.info("Finished {} in {} s: {} concepts", id, (System.currentTimeMillis() - startTime) / 1000, concepts.size());
+            log.info("Finished {} in {} s: {} concepts, {} relationships", id,
+                    (System.currentTimeMillis() - startTime) / 1000, concepts.size(), found.size());
         } catch (AiException e) {
             // Ollama not running, timeout, ... : the message is meant for the user
             log.warn("Processing {} failed: {}", id, e.getMessage());

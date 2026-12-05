@@ -9,7 +9,7 @@ type Props = {
 const LABELS: Record<ProcessingState['status'], string> = {
   NOT_STARTED: 'Not processed',
   QUEUED: 'Waiting for its turn…',
-  PROCESSING: 'Finding concepts…',
+  PROCESSING: 'Finding concepts and relationships…',
   DONE: 'Done',
   FAILED: 'Failed',
 }

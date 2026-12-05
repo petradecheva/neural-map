@@ -39,6 +39,14 @@ public class MetadataStore {
         }
     }
 
+    public void delete(UUID id) {
+        try {
+            Files.deleteIfExists(file(id));
+        } catch (IOException e) {
+            throw new DocumentStorageException("There is a problem deleting the document information.", e);
+        }
+    }
+
     /** The saved metadata, or empty if there is no file (older uploads) or it can't be read. */
     public Optional<DocumentMetadata> find(UUID id) {
         Path file = file(id);

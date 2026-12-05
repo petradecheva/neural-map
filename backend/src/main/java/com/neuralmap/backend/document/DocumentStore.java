@@ -1,5 +1,6 @@
 package com.neuralmap.backend.document;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -16,6 +17,15 @@ public class DocumentStore {
 
     public Optional<Document> find(UUID id){
         return Optional.ofNullable(documents.get(id));
+    }
+
+    /** A copy of all documents, so callers can't change the store. */
+    public List<Document> findAll() {
+        return List.copyOf(documents.values());
+    }
+
+    public void remove(UUID id) {
+        documents.remove(id);
     }
 
 }

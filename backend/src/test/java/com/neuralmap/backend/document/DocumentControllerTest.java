@@ -23,7 +23,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
 import com.neuralmap.backend.ai.AiClient;
-import com.neuralmap.backend.processing.ConceptStore;
+import com.neuralmap.backend.processing.GraphStore;
 import com.neuralmap.backend.processing.ProcessingState;
 import com.neuralmap.backend.processing.ProcessingStatus;
 import com.neuralmap.backend.processing.ProcessingTracker;
@@ -65,7 +65,7 @@ class DocumentControllerTest {
     ProcessingTracker tracker;
 
     @Autowired
-    ConceptStore conceptStore;
+    GraphStore graphStore;
 
     private MockMultipartFile file(byte[] content) {
         return new MockMultipartFile("file", "lecture.pdf", "application/pdf", content);
@@ -133,8 +133,9 @@ class DocumentControllerTest {
             Thread.sleep(20);
         }
 
-        assertEquals(new ProcessingState(ProcessingStatus.DONE, 1, 1, null), tracker.find(id).orElseThrow());
-        assertEquals("enzymes", conceptStore.find(id).orElseThrow().get(0).id());
+        // 1 chunk, counted twice: once for concepts, once for relationships
+        assertEquals(new ProcessingState(ProcessingStatus.DONE, 2, 2, null), tracker.find(id).orElseThrow());
+        assertEquals("enzymes", graphStore.find(id).orElseThrow().concepts().get(0).id());
     }
 
     // ---- status and concepts endpoints (step 4c)
@@ -161,8 +162,21 @@ class DocumentControllerTest {
         mvc.perform(get("/api/documents/{id}/status", id))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("DONE"))
-                .andExpect(jsonPath("$.chunksDone").value(1))
-                .andExpect(jsonPath("$.chunksTotal").value(1));
+                .andExpect(jsonPath("$.chunksDone").value(2))
+                .andExpect(jsonPath("$.chunksTotal").value(2));
+    }
+
+    @Test
+    void graphEndpointReturnsConceptsAndRelationships() throws Exception {
+        UUID id = uploadAndWait();
+
+        // only one concept, so there is nothing to connect: relationships is an empty list, not missing
+        mvc.perform(get("/api/documents/{id}/graph", id))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.concepts.length()").value(1))
+                .andExpect(jsonPath("$.concepts[0].id").value("enzymes"))
+                .andExpect(jsonPath("$.relationships").isArray())
+                .andExpect(jsonPath("$.relationships.length()").value(0));
     }
 
     @Test
@@ -212,5 +226,46 @@ class DocumentControllerTest {
 
         org.junit.jupiter.api.Assertions.assertTrue(uploadDir.resolve(id + ".meta.json").toFile().exists());
         org.junit.jupiter.api.Assertions.assertTrue(uploadDir.resolve(id + ".concepts.json").toFile().exists());
+    }
+
+    // ---- document list and delete (step 7)
+
+    @Test
+    void listContainsAnUploadedDocumentWithItsStatus() throws Exception {
+        UUID id = uploadAndWait();
+
+        mvc.perform(get("/api/documents"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.id == '%s')].fileName".formatted(id)).value("lecture.pdf"))
+                .andExpect(jsonPath("$[?(@.id == '%s')].status".formatted(id)).value("DONE"));
+    }
+
+    @Test
+    void deleteReturns204AndTheDocumentIsGone() throws Exception {
+        UUID id = uploadAndWait();
+
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete("/api/documents/{id}", id))
+                .andExpect(status().isNoContent());
+
+        mvc.perform(get("/api/documents/{id}/status", id)).andExpect(status().isNotFound());
+        org.junit.jupiter.api.Assertions.assertFalse(uploadDir.resolve(id + ".pdf").toFile().exists());
+        org.junit.jupiter.api.Assertions.assertFalse(uploadDir.resolve(id + ".concepts.json").toFile().exists());
+    }
+
+    @Test
+    void deleteOfUnknownDocumentReturns404() throws Exception {
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete("/api/documents/{id}", UUID.randomUUID()))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void deleteWhileProcessingReturns409() throws Exception {
+        UUID id = UUID.randomUUID();
+        documentStore.save(new Document(id, "slow.pdf", 1, java.util.List.of(new PageText(1, "text", false))));
+        tracker.start(id, 4);
+
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete("/api/documents/{id}", id))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.message").value("This document is being processed. Please wait until it is finished."));
     }
 }

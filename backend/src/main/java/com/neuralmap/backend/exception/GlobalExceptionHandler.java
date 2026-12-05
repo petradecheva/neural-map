@@ -51,6 +51,11 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.CONFLICT, ex.getMessage());
     }
 
+    @ExceptionHandler(DocumentBusyException.class)
+    public ResponseEntity<ErrorResponse> handleDocumentBusy(DocumentBusyException ex) {
+        return build(HttpStatus.CONFLICT, ex.getMessage());
+    }
+
     @ExceptionHandler(AiException.class)
     public ResponseEntity<ErrorResponse> handleAiException(AiException ex) {
         return build(HttpStatus.SERVICE_UNAVAILABLE, ex.getMessage());

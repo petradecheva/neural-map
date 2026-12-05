@@ -9,6 +9,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.neuralmap.backend.extraction.Concept;
+import com.neuralmap.backend.extraction.KnowledgeGraph;
 
 /** Read the AI processing results of a document. */
 @RestController
@@ -30,6 +31,12 @@ public class ProcessingController {
     /** The extracted concepts, once the status is DONE. */
     @GetMapping("/concepts")
     public List<Concept> concepts(@PathVariable UUID id) {
-        return results.concepts(id);
+        return results.graph(id).concepts();
+    }
+
+    /** Concepts (nodes) and relationships (edges) together, once the status is DONE. */
+    @GetMapping("/graph")
+    public KnowledgeGraph graph(@PathVariable UUID id) {
+        return results.graph(id);
     }
 }

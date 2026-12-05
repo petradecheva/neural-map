@@ -21,6 +21,7 @@ import com.neuralmap.backend.exception.ConceptsNotReadyException;
 import com.neuralmap.backend.exception.DocumentNotFoundException;
 import com.neuralmap.backend.extraction.Concept;
 import com.neuralmap.backend.extraction.ConceptCategory;
+import com.neuralmap.backend.extraction.KnowledgeGraph;
 
 import tools.jackson.databind.json.JsonMapper;
 
@@ -33,31 +34,32 @@ class ProcessingResultServiceTest {
     static Path tempDir;
 
     private final JsonMapper jsonMapper = JsonMapper.builder().build();
-    private final ConceptStore conceptStore = new ConceptStore(tempDir.toString(), jsonMapper);
+    private final GraphStore graphStore = new GraphStore(tempDir.toString(), jsonMapper);
 
     // Only DocumentService.get() is used here, so the file services never touch the disk.
     private final DocumentService documents = new DocumentService(
             new FileStorageService("unused"), new TextExtractionService("unused"), documentStore,
             new MetadataStore("unused", jsonMapper), event -> { });
 
-    private final ProcessingResultService service = new ProcessingResultService(documents, tracker, conceptStore);
+    private final ProcessingResultService service = new ProcessingResultService(documents, tracker, graphStore);
 
     private final UUID id = UUID.randomUUID();
     private final Concept concept = new Concept("atomicity", "Atomicity", "All or nothing.",
             ConceptCategory.PRINCIPLE, "all operations are rolled back", 2, 2);
+    private final KnowledgeGraph graph = new KnowledgeGraph(List.of(concept), List.of());
 
     private void documentExists() {
         documentStore.save(new Document(id, "notes.pdf", 100, List.of(new PageText(1, "text", false))));
     }
 
     private String notReadyMessage() {
-        return assertThrows(ConceptsNotReadyException.class, () -> service.concepts(id)).getMessage();
+        return assertThrows(ConceptsNotReadyException.class, () -> service.graph(id)).getMessage();
     }
 
     @Test
     void unknownDocumentIsNotFound() {
         assertThrows(DocumentNotFoundException.class, () -> service.status(id));
-        assertThrows(DocumentNotFoundException.class, () -> service.concepts(id));
+        assertThrows(DocumentNotFoundException.class, () -> service.graph(id));
     }
 
     @Test
@@ -78,17 +80,17 @@ class ProcessingResultServiceTest {
     }
 
     @Test
-    void conceptsAreReturnedWhenDone() {
+    void graphIsReturnedWhenDone() {
         documentExists();
         tracker.start(id, 1);
-        conceptStore.save(id, List.of(concept));
+        graphStore.save(id, graph);
         tracker.finish(id);
 
-        assertEquals(List.of(concept), service.concepts(id));
+        assertEquals(graph, service.graph(id));
     }
 
     @Test
-    void conceptsAreNotReadyWhileQueuedOrProcessing() {
+    void graphIsNotReadyWhileQueuedOrProcessing() {
         documentExists();
         tracker.queue(id);
         assertEquals("The document is waiting to be processed.", notReadyMessage());
@@ -108,15 +110,15 @@ class ProcessingResultServiceTest {
     }
 
     @Test
-    void savedConceptsMakeTheDocumentDoneAfterARestart() {
+    void savedGraphMakesTheDocumentDoneAfterARestart() {
         documentExists();
-        conceptStore.save(id, List.of(concept));
+        graphStore.save(id, graph);
 
         // after a restart: empty tracker, fresh store, same folder
         ProcessingResultService afterRestart = new ProcessingResultService(
-                documents, new ProcessingTracker(), new ConceptStore(tempDir.toString(), jsonMapper));
+                documents, new ProcessingTracker(), new GraphStore(tempDir.toString(), jsonMapper));
 
         assertEquals(new ProcessingState(ProcessingStatus.DONE, 0, 0, null), afterRestart.status(id));
-        assertEquals(List.of(concept), afterRestart.concepts(id));
+        assertEquals(graph, afterRestart.graph(id));
     }
 }

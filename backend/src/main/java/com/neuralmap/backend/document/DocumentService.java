@@ -3,6 +3,7 @@ package com.neuralmap.backend.document;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
 
@@ -79,6 +80,21 @@ public class DocumentService {
         return doc;
     }
     
+    /** All loaded documents, sorted by file name. */
+    public List<Document> list() {
+        return docStore.findAll().stream()
+                .sorted(Comparator.comparing(Document::fileName, String.CASE_INSENSITIVE_ORDER))
+                .toList();
+    }
+
+    /** Removes the document from memory and deletes its PDF and metadata file. */
+    public void delete(UUID id) {
+        get(id); // 404 for unknown ids
+        docStore.remove(id);
+        metadataStore.delete(id);
+        fileService.delete(id);
+    }
+
     @EventListener(ApplicationReadyEvent.class)
     public void loadIDs(){
         try {

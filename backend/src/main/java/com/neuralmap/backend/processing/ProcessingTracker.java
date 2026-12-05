@@ -47,6 +47,11 @@ public class ProcessingTracker {
     }
 
     /** The current state, or empty if this document was never processed. */
+    /** Forgets a document (after it was deleted). */
+    public void remove(UUID id) {
+        states.remove(id);
+    }
+
     public Optional<ProcessingState> find(UUID id) {
         return Optional.ofNullable(states.get(id));
     }
